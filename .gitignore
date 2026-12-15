@@ -1,0 +1,6 @@
+bin/
+gen/
+*.der
+developer_key*
+.vscode/
+source/ApiKey.mc

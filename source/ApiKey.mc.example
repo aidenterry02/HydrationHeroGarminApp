@@ -1,0 +1,5 @@
+// Copy this file to ApiKey.mc (same folder) and put your Geoapify API key in it.
+// Get a free key at https://myprojects.geoapify.com. ApiKey.mc is git-ignored.
+module ApiKey {
+    const GEOAPIFY = "YOUR_GEOAPIFY_API_KEY";
+}
