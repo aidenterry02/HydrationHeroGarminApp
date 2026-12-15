@@ -2,17 +2,16 @@ import Toybox.Communications;
 import Toybox.Lang;
 import Toybox.System;
 
-// Looks up real places near the user from OpenStreetMap (Overpass API).
+// Looks up real places near the user with the Geoapify Places API (OpenStreetMap data).
 // The request goes through the paired phone (Garmin Connect app must be connected).
+// The API key lives in source/ApiKey.mc, which is not committed (see ApiKey.mc.example).
 class PlaceSearch {
-    // Public Overpass servers, tried in order if one fails.
-    const SERVERS = [
-        "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-        "https://overpass-api.de/api/interpreter",
-        "https://overpass.kumi.systems/api/interpreter"
-    ];
+    const PLACES_URL = "https://api.geoapify.com/v2/places";
+    const WATER_CATEGORIES = "amenity.drinking_water,emergency.drinking_water,waterway.water_point";
+    const LIQUOR_CATEGORIES = "commercial.food_and_drink.drinks";
     const SMALL_RADIUS_M = 8000;
     const LARGE_RADIUS_M = 40000;
+    const MAX_RESULTS = 10;
     const REFETCH_DISTANCE_KM = 1.0d;
     const RETRY_MS = 30000;
 
@@ -32,7 +31,6 @@ class PlaceSearch {
     private var _radius as Number = SMALL_RADIUS_M;
     private var _onDone as Method;
     private var _failedAt as Number = 0;
-    private var _server as Number = 0;
     private var _errorCode as Number = 0;
 
     function initialize(water as Boolean, onDone as Method) {
@@ -71,33 +69,25 @@ class PlaceSearch {
         _fetchLat = lat;
         _fetchLon = lon;
         _radius = SMALL_RADIUS_M;
-        _server = 0;
         request();
     }
 
     private function request() as Void {
         _status = STATUS_SEARCHING;
-        var around = "(around:" + _radius + "," + (_fetchLat as Double).format("%.5f") + "," + (_fetchLon as Double).format("%.5f") + ")";
-        var query;
-        if (_water) {
-            query = "[out:json][timeout:20];(node[\"amenity\"=\"drinking_water\"]" + around
-                + ";node[\"amenity\"=\"water_point\"]" + around
-                + ";node[\"drinking_water\"=\"yes\"]" + around + ";);out 25;";
-        } else {
-            query = "[out:json][timeout:20];(nwr[\"shop\"=\"alcohol\"]" + around
-                + ";nwr[\"shop\"=\"wine\"]" + around
-                + ";nwr[\"shop\"=\"beverages\"]" + around + ";);out center 25;";
-        }
+        var lat = (_fetchLat as Double).format("%.5f");
+        var lon = (_fetchLon as Double).format("%.5f");
         Communications.makeWebRequest(
-            SERVERS[_server],
-            { "data" => query },
+            PLACES_URL,
             {
-                :method => Communications.HTTP_REQUEST_METHOD_POST,
-                :headers => {
-                    "Content-Type" => Communications.REQUEST_CONTENT_TYPE_URL_ENCODED,
-                    "Accept" => "application/json",
-                    "User-Agent" => "HydrationHero/1.0 (Garmin Connect IQ watch app)"
-                },
+                "categories" => _water ? WATER_CATEGORIES : LIQUOR_CATEGORIES,
+                "filter" => "circle:" + lon + "," + lat + "," + _radius,
+                "bias" => "proximity:" + lon + "," + lat,
+                "limit" => MAX_RESULTS,
+                "apiKey" => ApiKey.GEOAPIFY
+            },
+            {
+                :method => Communications.HTTP_REQUEST_METHOD_GET,
+                :headers => { "Accept" => "application/json" },
                 :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
             },
             method(:onResponse)
@@ -111,15 +101,8 @@ class PlaceSearch {
             _onDone.invoke();
             return;
         }
-        // A 200 without "elements" is an error page (e.g. a ban notice), not "nothing found".
-        if (code != 200 || !(data instanceof Dictionary) || !((data as Dictionary)["elements"] instanceof Array)) {
+        if (code != 200 || !(data instanceof Dictionary) || !((data as Dictionary)["features"] instanceof Array)) {
             _errorCode = code == 200 ? -1 : code;
-            // Try the next server before giving up.
-            if (_server < SERVERS.size() - 1) {
-                _server++;
-                request();
-                return;
-            }
             _status = STATUS_ERROR;
             _failedAt = System.getTimer();
             _onDone.invoke();
@@ -127,22 +110,17 @@ class PlaceSearch {
         }
 
         var places = [] as Array<Array<Double> >;
-        var elements = (data as Dictionary)["elements"];
-        if (elements instanceof Array) {
-            for (var i = 0; i < elements.size(); i++) {
-                var el = elements[i];
-                if (!(el instanceof Dictionary)) {
-                    continue;
-                }
-                var src = el;
-                if (el["lat"] == null && el["center"] instanceof Dictionary) {
-                    src = el["center"] as Dictionary;
-                }
-                var lat = src["lat"];
-                var lon = src["lon"];
-                if (lat != null && lon != null) {
-                    places.add([(lat as Numeric).toDouble(), (lon as Numeric).toDouble()]);
-                }
+        var features = (data as Dictionary)["features"] as Array;
+        for (var i = 0; i < features.size(); i++) {
+            var f = features[i];
+            if (!(f instanceof Dictionary) || !(f["properties"] instanceof Dictionary)) {
+                continue;
+            }
+            var props = f["properties"] as Dictionary;
+            var lat = props["lat"];
+            var lon = props["lon"];
+            if (lat != null && lon != null) {
+                places.add([(lat as Numeric).toDouble(), (lon as Numeric).toDouble()]);
             }
         }
 
