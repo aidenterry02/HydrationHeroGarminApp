@@ -1,6 +1,7 @@
 import Toybox.Lang;
 
-// Add more places here as [latitude, longitude] pairs, in degrees.
+// Your own saved spots, as [latitude, longitude] pairs in degrees.
+// These are always included alongside the places found online.
 module Locations {
     function waterSources() as Array<Array<Double> > {
         return [

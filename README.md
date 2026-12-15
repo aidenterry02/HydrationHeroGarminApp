@@ -5,6 +5,7 @@ A Garmin Connect IQ watch app that points you to the nearest water source or liq
 ## Features
 
 - Press START (or tap the screen) to switch between water sources and liquor stores
+- Finds real nearby drinking water and liquor stores from OpenStreetMap (needs the watch paired with the Garmin Connect app on your phone)
 - Distance to the nearest location, in km or miles depending on your watch settings
 - Compass arrow that points at the target relative to the way the watch is facing
 - Continuous GPS tracking
@@ -41,10 +42,11 @@ Fenix 7, 7S, 7X and their Pro variants (see `manifest.xml`).
     ├── MainApp.mc         # App entry, GPS and compass listeners
     ├── MainView.mc        # Drawing
     ├── MainDelegate.mc    # Button / tap handling
+    ├── PlaceSearch.mc     # Online lookup of nearby places
     ├── Utils.mc           # Distance and bearing math
     └── Locations.mc       # Location data
 ```
 
-## Adding locations
+## Saved locations
 
-Edit `source/Locations.mc` and add `[latitude, longitude]` pairs to `waterSources()` or `liquorStores()`. The app picks the nearest one automatically.
+Places are looked up online, within 8 km first and then 40 km. You can also add your own spots as `[latitude, longitude]` pairs in `source/Locations.mc`; saved spots within 40 km are included when picking the nearest.

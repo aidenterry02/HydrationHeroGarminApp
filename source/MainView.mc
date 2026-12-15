@@ -11,9 +11,24 @@ class MainView extends WatchUi.View {
     private var _lon as Double?;
     private var _heading as Float = 0.0;   // degrees from north the watch is facing
     private var _waterMode as Boolean = true;
+    private var _waterSearch as PlaceSearch;
+    private var _liquorSearch as PlaceSearch;
+
+    // Saved spots further away than this are ignored.
+    const MAX_SAVED_KM = 40.0d;
 
     function initialize() {
         View.initialize();
+        _waterSearch = new PlaceSearch(true, method(:onSearchDone));
+        _liquorSearch = new PlaceSearch(false, method(:onSearchDone));
+    }
+
+    function onSearchDone() as Void {
+        WatchUi.requestUpdate();
+    }
+
+    private function currentSearch() as PlaceSearch {
+        return _waterMode ? _waterSearch : _liquorSearch;
     }
 
     function setPosition(info as Position.Info) as Void {
@@ -23,6 +38,7 @@ class MainView extends WatchUi.View {
         var deg = (info.position as Position.Location).toDegrees();
         _lat = deg[0].toDouble();
         _lon = deg[1].toDouble();
+        currentSearch().update(_lat as Double, _lon as Double);
         // Fall back to GPS course over ground while moving if there is no compass reading yet.
         if (info.heading != null && info.speed != null && info.speed > 0.5) {
             _heading = Math.toDegrees(info.heading).toFloat();
@@ -39,6 +55,9 @@ class MainView extends WatchUi.View {
 
     function toggleMode() as Void {
         _waterMode = !_waterMode;
+        if (_lat != null) {
+            currentSearch().update(_lat as Double, _lon as Double);
+        }
         WatchUi.requestUpdate();
     }
 
@@ -65,19 +84,45 @@ class MainView extends WatchUi.View {
 
         var lat = _lat as Double;
         var lon = _lon as Double;
-        var targets = _waterMode ? Locations.waterSources() : Locations.liquorStores();
+        var search = currentSearch();
+        var saved = _waterMode ? Locations.waterSources() : Locations.liquorStores();
 
-        // Pick the nearest target.
-        var best = targets[0];
-        var bestDist = Utils.haversine(lat, lon, best[0], best[1]);
-        for (var i = 1; i < targets.size(); i++) {
-            var d = Utils.haversine(lat, lon, targets[i][0], targets[i][1]);
-            if (d < bestDist) {
-                bestDist = d;
-                best = targets[i];
+        // Pick the nearest of the places found online and nearby saved spots.
+        var best as Array<Double>? = null;
+        var bestDist = 0.0d;
+        var lists = [search.getPlaces(), saved];
+        for (var l = 0; l < lists.size(); l++) {
+            var list = lists[l];
+            for (var i = 0; i < list.size(); i++) {
+                var d = Utils.haversine(lat, lon, list[i][0], list[i][1]);
+                if (l == 1 && d > MAX_SAVED_KM) {
+                    continue;
+                }
+                if (best == null || d < bestDist) {
+                    bestDist = d;
+                    best = list[i];
+                }
             }
         }
-        var dir = Utils.bearing(lat, lon, best[0], best[1]);
+
+        if (best == null) {
+            var status = search.getStatus();
+            var msg = Rez.Strings.Searching;
+            if (status == PlaceSearch.STATUS_DONE) {
+                msg = Rez.Strings.NoneNearby;
+            } else if (status == PlaceSearch.STATUS_NO_PHONE) {
+                msg = Rez.Strings.NoPhone;
+            } else if (status == PlaceSearch.STATUS_ERROR) {
+                msg = Rez.Strings.SearchFailed;
+            }
+            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(cx, h / 2, Graphics.FONT_SMALL, WatchUi.loadResource(msg) as String,
+                Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+            drawHint(dc, cx, h);
+            return;
+        }
+        var target = best as Array<Double>;
+        var dir = Utils.bearing(lat, lon, target[0], target[1]);
 
         // Compass dial with an arrow pointing at the target relative to where the watch faces.
         var cy = h * 0.5;
