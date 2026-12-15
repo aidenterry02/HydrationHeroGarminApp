@@ -7,9 +7,9 @@ import Toybox.System;
 class PlaceSearch {
     // Public Overpass servers, tried in order if one fails.
     const SERVERS = [
+        "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
         "https://overpass-api.de/api/interpreter",
-        "https://overpass.kumi.systems/api/interpreter",
-        "https://overpass.private.coffee/api/interpreter"
+        "https://overpass.kumi.systems/api/interpreter"
     ];
     const SMALL_RADIUS_M = 8000;
     const LARGE_RADIUS_M = 40000;
@@ -111,8 +111,9 @@ class PlaceSearch {
             _onDone.invoke();
             return;
         }
-        if (code != 200 || !(data instanceof Dictionary)) {
-            _errorCode = code;
+        // A 200 without "elements" is an error page (e.g. a ban notice), not "nothing found".
+        if (code != 200 || !(data instanceof Dictionary) || !((data as Dictionary)["elements"] instanceof Array)) {
+            _errorCode = code == 200 ? -1 : code;
             // Try the next server before giving up.
             if (_server < SERVERS.size() - 1) {
                 _server++;
