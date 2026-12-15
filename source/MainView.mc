@@ -1,84 +1,121 @@
-using Toybox.Application;
-using Toybox.WatchUi;
-using Toybox.Graphics;
-using Toybox.Position;
-using Toybox.Sensor;
-using Toybox.Lang;
+import Toybox.Graphics;
+import Toybox.Lang;
+import Toybox.Math;
+import Toybox.Position;
+import Toybox.Sensor;
+import Toybox.System;
+import Toybox.WatchUi;
 
 class MainView extends WatchUi.View {
-    var _position = null;
-    var _heading = 0;
-    var _mode = "WATER";
-    var _target = null;
+    private var _lat as Double?;
+    private var _lon as Double?;
+    private var _heading as Float = 0.0;   // degrees from north the watch is facing
+    private var _waterMode as Boolean = true;
 
     function initialize() {
         View.initialize();
-        Sensor.enableSensorEvents(method(:onSensor));
     }
 
-    function onPosition(location) {
-        _position = location;
-        requestUpdate();
+    function setPosition(info as Position.Info) as Void {
+        if (info.accuracy == null || info.accuracy == Position.QUALITY_NOT_AVAILABLE || info.position == null) {
+            return;
+        }
+        var deg = (info.position as Position.Location).toDegrees();
+        _lat = deg[0].toDouble();
+        _lon = deg[1].toDouble();
+        // Fall back to GPS course over ground while moving if there is no compass reading yet.
+        if (info.heading != null && info.speed != null && info.speed > 0.5) {
+            _heading = Math.toDegrees(info.heading).toFloat();
+        }
+        WatchUi.requestUpdate();
     }
 
-    function onSensor(sensorInfo as Sensor.Info) as Void {
-        if (sensorInfo != null && sensorInfo.heading != null) {
-            // Convert heading from radians to degrees if needed
-            _heading = Math.toDegrees(sensorInfo.heading);
-            requestUpdate();
+    function setSensor(info as Sensor.Info) as Void {
+        if (info.heading != null) {
+            _heading = Math.toDegrees(info.heading).toFloat();
+            WatchUi.requestUpdate();
         }
     }
 
-    function onTap(x, y) {
-        // Switch between water and liquor
-        _mode = (_mode == "WATER") ? "LIQUOR" : "WATER";
-        requestUpdate();
+    function toggleMode() as Void {
+        _waterMode = !_waterMode;
+        WatchUi.requestUpdate();
     }
 
-    function onUpdate(dc) {
+    function onUpdate(dc as Dc) as Void {
+        var w = dc.getWidth();
+        var h = dc.getHeight();
+        var cx = w / 2;
+
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
 
-        if (_position == null) {
-            dc.drawText(
-                dc.getWidth()/2,
-                dc.getHeight()/2,
-                Graphics.FONT_SMALL,
-                WatchUi.loadResource(Rez.Strings.GettingGPS),
-                Graphics.TEXT_JUSTIFY_CENTER
-            );
+        var accent = _waterMode ? Graphics.COLOR_BLUE : Graphics.COLOR_ORANGE;
+        var modeText = WatchUi.loadResource(_waterMode ? Rez.Strings.WaterMode : Rez.Strings.LiquorMode) as String;
+        dc.setColor(accent, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, h * 0.12, Graphics.FONT_SMALL, modeText, Graphics.TEXT_JUSTIFY_CENTER);
+
+        if (_lat == null || _lon == null) {
+            dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(cx, h / 2, Graphics.FONT_SMALL, WatchUi.loadResource(Rez.Strings.GettingGPS) as String,
+                Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+            drawHint(dc, cx, h);
             return;
         }
 
-        // Get the correct location
-        var targetList = (_mode == "WATER") ? Locations["WATER_SOURCES"] : Locations["LIQUOR_STORES"];
-        _target = targetList[0]; // just use the first one for now
+        var lat = _lat as Double;
+        var lon = _lon as Double;
+        var targets = _waterMode ? Locations.waterSources() : Locations.liquorStores();
 
-        // Get distance and direction
-        var dist = Utils.haversine(_position["latitude"], _position["longitude"], _target["lat"], _target["lon"]);
-        var dir = Utils.bearing(_position["latitude"], _position["longitude"], _target["lat"], _target["lon"]);
+        // Pick the nearest target.
+        var best = targets[0];
+        var bestDist = Utils.haversine(lat, lon, best[0], best[1]);
+        for (var i = 1; i < targets.size(); i++) {
+            var d = Utils.haversine(lat, lon, targets[i][0], targets[i][1]);
+            if (d < bestDist) {
+                bestDist = d;
+                best = targets[i];
+            }
+        }
+        var dir = Utils.bearing(lat, lon, best[0], best[1]);
 
-        // Draw mode & distance
-        var centerX = dc.getWidth() / 2;
-        var centerY = dc.getHeight() / 2;
+        // Compass dial with an arrow pointing at the target relative to where the watch faces.
+        var cy = h * 0.5;
+        var r = w * 0.22;
+        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+        dc.setPenWidth(2);
+        dc.drawCircle(cx, cy, r);
 
-        var modeText = (_mode == "WATER")
-            ? WatchUi.loadResource(Rez.Strings.WaterMode)
-            : WatchUi.loadResource(Rez.Strings.LiquorMode);
+        var a = Math.toRadians(Utils.normalizeDegrees(dir - _heading));
+        var sinA = Math.sin(a);
+        var cosA = Math.cos(a);
+        var tipX = cx + r * 0.9 * sinA;
+        var tipY = cy - r * 0.9 * cosA;
+        var tailX = cx - r * 0.5 * sinA;
+        var tailY = cy + r * 0.5 * cosA;
+        var wing = r * 0.3;
+        dc.setColor(accent, Graphics.COLOR_TRANSPARENT);
+        dc.fillPolygon([
+            [tipX, tipY],
+            [cx + wing * cosA, cy + wing * sinA],
+            [tailX, tailY],
+            [cx - wing * cosA, cy - wing * sinA]
+        ]);
+        dc.setPenWidth(1);
 
-        dc.drawText(centerX, centerY - 20, Graphics.FONT_LARGE, modeText, Graphics.TEXT_JUSTIFY_CENTER);
-        dc.drawText(centerX, centerY, Graphics.FONT_XTINY, dist.format("%.2f") + " " + WatchUi.loadResource(Rez.Strings.DistanceUnit), Graphics.TEXT_JUSTIFY_CENTER);
+        // Distance in the watch's unit setting.
+        var statute = System.getDeviceSettings().distanceUnits == System.UNIT_STATUTE;
+        var shown = statute ? bestDist * 0.621371d : bestDist;
+        var unit = WatchUi.loadResource(statute ? Rez.Strings.DistanceUnitMi : Rez.Strings.DistanceUnitKm) as String;
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, h * 0.74, Graphics.FONT_MEDIUM, shown.format("%.2f") + " " + unit, Graphics.TEXT_JUSTIFY_CENTER);
 
-        // Draw dial
-        var radius = 40;
-        dc.drawCircle(centerX, centerY + 40, radius);
-
-        // Draw pointer
-        var angle = (dir - _heading + 360) % 360;
-        var angleRad = Math.toRadians(angle - 90);
-
-        var endX = centerX + radius * Math.cos(angleRad);
-        var endY = centerY + 40 + radius * Math.sin(angleRad);
-
-        dc.drawLine(centerX, centerY + 40, endX, endY);
+        drawHint(dc, cx, h);
     }
-} 
+
+    private function drawHint(dc as Dc, cx as Number, h as Number) as Void {
+        dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
+        dc.drawText(cx, h * 0.88, Graphics.FONT_XTINY, WatchUi.loadResource(Rez.Strings.SwitchHint) as String,
+            Graphics.TEXT_JUSTIFY_CENTER);
+    }
+}
