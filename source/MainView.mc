@@ -88,7 +88,7 @@ class MainView extends WatchUi.View {
         var saved = _waterMode ? Locations.waterSources() : Locations.liquorStores();
 
         // Pick the nearest of the places found online and nearby saved spots.
-        var best as Array<Double>? = null;
+        var best = null as Array<Double>?;
         var bestDist = 0.0d;
         var lists = [search.getPlaces(), saved];
         for (var l = 0; l < lists.size(); l++) {
