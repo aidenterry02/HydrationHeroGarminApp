@@ -8,6 +8,8 @@ import Toybox.System;
 class PlaceSearch {
     const PLACES_URL = "https://api.geoapify.com/v2/places";
     const WATER_CATEGORIES = "amenity.drinking_water,emergency.drinking_water,waterway.water_point";
+    // Places that sell water, used when no public fountains are mapped nearby.
+    const WATER_STORE_CATEGORIES = "commercial.convenience,commercial.supermarket,service.vehicle.fuel";
     const LIQUOR_CATEGORIES = "commercial.food_and_drink.drinks";
     const SMALL_RADIUS_M = 8000;
     const LARGE_RADIUS_M = 40000;
@@ -29,6 +31,7 @@ class PlaceSearch {
     private var _fetchLat as Double?;
     private var _fetchLon as Double?;
     private var _radius as Number = SMALL_RADIUS_M;
+    private var _includeStores as Boolean = false;   // water mode: also look for stores
     private var _onDone as Method;
     private var _failedAt as Number = 0;
     private var _errorCode as Number = 0;
@@ -69,7 +72,15 @@ class PlaceSearch {
         _fetchLat = lat;
         _fetchLon = lon;
         _radius = SMALL_RADIUS_M;
+        _includeStores = false;
         request();
+    }
+
+    private function categories() as String {
+        if (!_water) {
+            return LIQUOR_CATEGORIES;
+        }
+        return _includeStores ? WATER_CATEGORIES + "," + WATER_STORE_CATEGORIES : WATER_CATEGORIES;
     }
 
     private function request() as Void {
@@ -79,7 +90,7 @@ class PlaceSearch {
         Communications.makeWebRequest(
             PLACES_URL,
             {
-                "categories" => _water ? WATER_CATEGORIES : LIQUOR_CATEGORIES,
+                "categories" => categories(),
                 "filter" => "circle:" + lon + "," + lat + "," + _radius,
                 "bias" => "proximity:" + lon + "," + lat,
                 "limit" => MAX_RESULTS,
@@ -124,11 +135,18 @@ class PlaceSearch {
             }
         }
 
-        // Nothing close by: widen the search once.
-        if (places.size() == 0 && _radius < LARGE_RADIUS_M) {
-            _radius = LARGE_RADIUS_M;
-            request();
-            return;
+        // Nothing close by: for water, first add stores that sell water, then widen the radius.
+        if (places.size() == 0) {
+            if (_water && !_includeStores) {
+                _includeStores = true;
+                request();
+                return;
+            }
+            if (_radius < LARGE_RADIUS_M) {
+                _radius = LARGE_RADIUS_M;
+                request();
+                return;
+            }
         }
 
         _places = places;
