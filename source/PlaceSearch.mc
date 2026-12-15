@@ -5,7 +5,12 @@ import Toybox.System;
 // Looks up real places near the user from OpenStreetMap (Overpass API).
 // The request goes through the paired phone (Garmin Connect app must be connected).
 class PlaceSearch {
-    const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
+    // Public Overpass servers, tried in order if one fails.
+    const SERVERS = [
+        "https://overpass-api.de/api/interpreter",
+        "https://overpass.kumi.systems/api/interpreter",
+        "https://overpass.private.coffee/api/interpreter"
+    ];
     const SMALL_RADIUS_M = 8000;
     const LARGE_RADIUS_M = 40000;
     const REFETCH_DISTANCE_KM = 1.0d;
@@ -27,6 +32,8 @@ class PlaceSearch {
     private var _radius as Number = SMALL_RADIUS_M;
     private var _onDone as Method;
     private var _failedAt as Number = 0;
+    private var _server as Number = 0;
+    private var _errorCode as Number = 0;
 
     function initialize(water as Boolean, onDone as Method) {
         _water = water;
@@ -35,6 +42,11 @@ class PlaceSearch {
 
     function getStatus() as Number {
         return _status;
+    }
+
+    // Last HTTP / Connect IQ error code, shown on screen to help debugging.
+    function getErrorCode() as Number {
+        return _errorCode;
     }
 
     function getPlaces() as Array<Array<Double> > {
@@ -59,6 +71,7 @@ class PlaceSearch {
         _fetchLat = lat;
         _fetchLon = lon;
         _radius = SMALL_RADIUS_M;
+        _server = 0;
         request();
     }
 
@@ -69,17 +82,22 @@ class PlaceSearch {
         if (_water) {
             query = "[out:json][timeout:20];(node[\"amenity\"=\"drinking_water\"]" + around
                 + ";node[\"amenity\"=\"water_point\"]" + around
-                + ";node[\"drinking_water\"=\"yes\"]" + around + ";);out 40;";
+                + ";node[\"drinking_water\"=\"yes\"]" + around + ";);out 25;";
         } else {
             query = "[out:json][timeout:20];(nwr[\"shop\"=\"alcohol\"]" + around
                 + ";nwr[\"shop\"=\"wine\"]" + around
-                + ";nwr[\"shop\"=\"beverages\"]" + around + ";);out center 40;";
+                + ";nwr[\"shop\"=\"beverages\"]" + around + ";);out center 25;";
         }
         Communications.makeWebRequest(
-            OVERPASS_URL,
+            SERVERS[_server],
             { "data" => query },
             {
-                :method => Communications.HTTP_REQUEST_METHOD_GET,
+                :method => Communications.HTTP_REQUEST_METHOD_POST,
+                :headers => {
+                    "Content-Type" => Communications.REQUEST_CONTENT_TYPE_URL_ENCODED,
+                    "Accept" => "application/json",
+                    "User-Agent" => "HydrationHero/1.0 (Garmin Connect IQ watch app)"
+                },
                 :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
             },
             method(:onResponse)
@@ -94,6 +112,13 @@ class PlaceSearch {
             return;
         }
         if (code != 200 || !(data instanceof Dictionary)) {
+            _errorCode = code;
+            // Try the next server before giving up.
+            if (_server < SERVERS.size() - 1) {
+                _server++;
+                request();
+                return;
+            }
             _status = STATUS_ERROR;
             _failedAt = System.getTimer();
             _onDone.invoke();

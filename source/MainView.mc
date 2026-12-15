@@ -115,8 +115,12 @@ class MainView extends WatchUi.View {
             } else if (status == PlaceSearch.STATUS_ERROR) {
                 msg = Rez.Strings.SearchFailed;
             }
+            var text = WatchUi.loadResource(msg) as String;
+            if (status == PlaceSearch.STATUS_ERROR) {
+                text = text + "\n(" + search.getErrorCode() + ")";
+            }
             dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(cx, h / 2, Graphics.FONT_SMALL, WatchUi.loadResource(msg) as String,
+            dc.drawText(cx, h / 2, Graphics.FONT_SMALL, text,
                 Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
             drawHint(dc, cx, h);
             return;
