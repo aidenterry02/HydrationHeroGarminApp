@@ -4,18 +4,56 @@ import Toybox.Math;
 import Toybox.Position;
 import Toybox.Sensor;
 import Toybox.System;
+import Toybox.Timer;
 import Toybox.WatchUi;
 
 class MainView extends WatchUi.View {
     private var _lat as Double?;
     private var _lon as Double?;
-    private var _heading as Float = 0.0;   // degrees from north the watch is facing
+    private var _heading as Float = 0.0;        // latest compass reading, degrees from north
+    private var _shownHeading as Float = 0.0;   // smoothed value actually drawn
+    private var _timer as Timer.Timer?;
     private var _waterMode as Boolean = true;
     private var _waterSearch as PlaceSearch;
     private var _liquorSearch as PlaceSearch;
 
     // Saved spots further away than this are ignored.
     const MAX_SAVED_KM = 40.0d;
+    // Compass animation: redraw every 100 ms, closing 25% of the gap each frame.
+    const TICK_MS = 100;
+    const SMOOTHING = 0.25;
+
+    function onShow() as Void {
+        var t = new Timer.Timer();
+        t.start(method(:onTick), TICK_MS, true);
+        _timer = t;
+    }
+
+    function onHide() as Void {
+        if (_timer != null) {
+            (_timer as Timer.Timer).stop();
+            _timer = null;
+        }
+    }
+
+    // Polls the compass and eases the drawn heading toward it, taking the short way round.
+    function onTick() as Void {
+        var info = Sensor.getInfo();
+        if (info has :heading && info.heading != null) {
+            _heading = Math.toDegrees(info.heading as Float).toFloat();
+        }
+        var delta = _heading - _shownHeading;
+        while (delta > 180) {
+            delta -= 360;
+        }
+        while (delta < -180) {
+            delta += 360;
+        }
+        if (delta > 0.3 || delta < -0.3) {
+            _shownHeading = Utils.normalizeDegrees(_shownHeading + delta * SMOOTHING).toFloat();
+            WatchUi.requestUpdate();
+        }
+    }
 
     function initialize() {
         View.initialize();
@@ -49,7 +87,6 @@ class MainView extends WatchUi.View {
     function setSensor(info as Sensor.Info) as Void {
         if (info.heading != null) {
             _heading = Math.toDegrees(info.heading).toFloat();
-            WatchUi.requestUpdate();
         }
     }
 
@@ -128,21 +165,36 @@ class MainView extends WatchUi.View {
         var target = best as Array<Double>;
         var dir = Utils.bearing(lat, lon, target[0], target[1]);
 
-        // Compass dial with an arrow pointing at the target relative to where the watch faces.
+        // Compass dial that rotates with the watch, so N always points north.
         var cy = h * 0.5;
         var r = w * 0.22;
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
         dc.setPenWidth(2);
         dc.drawCircle(cx, cy, r);
+        for (var deg = 0; deg < 360; deg += 30) {
+            var t = Math.toRadians(deg - _shownHeading);
+            var inner = (deg % 90 == 0) ? r * 0.82 : r * 0.9;
+            dc.drawLine(cx + inner * Math.sin(t), cy - inner * Math.cos(t), cx + r * Math.sin(t), cy - r * Math.cos(t));
+        }
+        dc.setPenWidth(1);
+        var labels = ["N", "E", "S", "W"];
+        for (var k = 0; k < 4; k++) {
+            var lt = Math.toRadians(k * 90 - _shownHeading);
+            var lr = r * 0.66;
+            dc.setColor(k == 0 ? Graphics.COLOR_RED : Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(cx + lr * Math.sin(lt), cy - lr * Math.cos(lt), Graphics.FONT_XTINY, labels[k],
+                Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        }
 
-        var a = Math.toRadians(Utils.normalizeDegrees(dir - _heading));
+        // Arrow pointing at the target.
+        var a = Math.toRadians(Utils.normalizeDegrees(dir - _shownHeading));
         var sinA = Math.sin(a);
         var cosA = Math.cos(a);
-        var tipX = cx + r * 0.9 * sinA;
-        var tipY = cy - r * 0.9 * cosA;
-        var tailX = cx - r * 0.5 * sinA;
-        var tailY = cy + r * 0.5 * cosA;
-        var wing = r * 0.3;
+        var tipX = cx + r * 0.78 * sinA;
+        var tipY = cy - r * 0.78 * cosA;
+        var tailX = cx - r * 0.35 * sinA;
+        var tailY = cy + r * 0.35 * cosA;
+        var wing = r * 0.22;
         dc.setColor(accent, Graphics.COLOR_TRANSPARENT);
         dc.fillPolygon([
             [tipX, tipY],
@@ -150,7 +202,8 @@ class MainView extends WatchUi.View {
             [tailX, tailY],
             [cx - wing * cosA, cy - wing * sinA]
         ]);
-        dc.setPenWidth(1);
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.fillCircle(cx, cy, 3);
 
         // Distance in the watch's unit setting.
         var statute = System.getDeviceSettings().distanceUnits == System.UNIT_STATUTE;
