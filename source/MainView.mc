@@ -77,8 +77,8 @@ class MainView extends WatchUi.View {
         _lat = deg[0].toDouble();
         _lon = deg[1].toDouble();
         currentSearch().update(_lat as Double, _lon as Double);
-        // Fall back to GPS course over ground while moving if there is no compass reading yet.
-        if (info.heading != null && info.speed != null && info.speed > 0.5) {
+        // Fall back to GPS course over ground while moving, only when there is no compass reading.
+        if (Sensor.getInfo().heading == null && info.heading != null && info.speed != null && info.speed > 0.5) {
             _heading = Math.toDegrees(info.heading).toFloat();
         }
         WatchUi.requestUpdate();
