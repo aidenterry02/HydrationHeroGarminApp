@@ -24,6 +24,11 @@ class MainView extends WatchUi.View {
     const SMOOTHING = 0.25;
 
     function onShow() as Void {
+        // Start from the last known position so the screen isn't stuck on "Getting GPS..."
+        // while the watch gets a fresh fix.
+        if (_lat == null) {
+            setPosition(Position.getInfo());
+        }
         var t = new Timer.Timer();
         t.start(method(:onTick), TICK_MS, true);
         _timer = t;

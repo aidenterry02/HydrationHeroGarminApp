@@ -12,8 +12,25 @@ class MainApp extends Application.AppBase {
     }
 
     function onStart(state as Dictionary?) as Void {
-        Position.enableLocationEvents(Position.LOCATION_CONTINUOUS, method(:onPosition));
+        Position.enableLocationEvents(locationOptions(), method(:onPosition));
         Sensor.enableSensorEvents(method(:onSensor));
+    }
+
+    // Ask for every satellite system the watch supports (multi-band on Pro models): faster, better fixes.
+    private function locationOptions() {
+        if (Position has :hasConfigurationSupport) {
+            if (Position has :CONFIGURATION_GPS_GLONASS_GALILEO_BEIDOU_L1_L5
+                    && Position.hasConfigurationSupport(Position.CONFIGURATION_GPS_GLONASS_GALILEO_BEIDOU_L1_L5)) {
+                return { :acquisitionType => Position.LOCATION_CONTINUOUS,
+                         :configuration => Position.CONFIGURATION_GPS_GLONASS_GALILEO_BEIDOU_L1_L5 };
+            }
+            if (Position has :CONFIGURATION_GPS_GLONASS_GALILEO_BEIDOU_L1
+                    && Position.hasConfigurationSupport(Position.CONFIGURATION_GPS_GLONASS_GALILEO_BEIDOU_L1)) {
+                return { :acquisitionType => Position.LOCATION_CONTINUOUS,
+                         :configuration => Position.CONFIGURATION_GPS_GLONASS_GALILEO_BEIDOU_L1 };
+            }
+        }
+        return Position.LOCATION_CONTINUOUS;
     }
 
     function onStop(state as Dictionary?) as Void {
