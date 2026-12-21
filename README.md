@@ -1,50 +1,53 @@
-# HydrationHeroGarminApp
 # Hydration Hero
 
-A Garmin Connect IQ app that helps you find the nearest water sources and liquor stores.
+A Garmin Connect IQ watch app that points you to the nearest water source or liquor store.
 
 ## Features
 
-- Toggle between water sources and liquor stores
-- Real-time distance and direction to nearest location
-- Compass-based navigation
-- GPS location tracking
+- Press START (or tap the screen) to switch between water sources and liquor stores
+- Finds real nearby drinking water and liquor stores from OpenStreetMap via the Geoapify Places API (needs the watch paired with the Garmin Connect app on your phone)
+- Distance to the nearest location, in km or miles depending on your watch settings
+- Compass arrow that points at the target relative to the way the watch is facing
+- Continuous GPS tracking
 
-## Supported Devices
+## Supported devices
 
-- Garmin Fenix 7
-- Garmin Fenix 7S
-- Garmin Fenix 7X
+Fenix 7, 7S, 7X and their Pro variants (see `manifest.xml`).
 
-## Building the App
+## Building
 
-1. Install the Garmin Connect IQ SDK
-2. Generate a developer key:
+1. Install the Garmin Connect IQ SDK (via the SDK Manager) and the Monkey C VS Code extension.
+2. Get a free Geoapify API key at https://myprojects.geoapify.com, copy `source/ApiKey.mc.example` to `source/ApiKey.mc` and paste the key in. `ApiKey.mc` is git-ignored.
+3. Create a developer key once, and keep it out of git:
    ```
-   monkeyc -k developer_key.der
+   openssl genrsa -out developer_key.pem 4096
+   openssl pkcs8 -topk8 -inform PEM -outform DER -in developer_key.pem -out developer_key.der -nocrypt
    ```
-3. Build the app:
+4. Build and run in the simulator:
    ```
-   monkeyc -f monkey.jungle -o bin/HydrationHero.prg
+   monkeyc -f monkey.jungle -d fenix7 -y developer_key.der -o bin/HydrationHero.prg
+   connectiq
+   monkeydo bin/HydrationHero.prg fenix7
    ```
+   In the simulator use Simulation > Set Position to give it a GPS fix.
 
-## Project Structure
+## Project structure
 
 ```
-HydrationHero/
-├── bin/                    # Build output directory
+├── manifest.xml           # App id, devices, permissions
+├── monkey.jungle          # Build configuration
 ├── resources/
-│   ├── drawables/         # App icons and images
-│   ├── strings/           # Localization strings
-│   └── manifest.xml       # App manifest
-├── source/                # Source code
-│   ├── MainApp.mc        # Main application class
-│   ├── MainView.mc       # Main view class
-│   ├── Utils.mc          # Utility functions
-│   └── Locations.mc      # Location data
-└── monkey.jungle         # Build configuration
+│   ├── drawables/         # Launcher icon
+│   └── strings/           # UI strings
+└── source/
+    ├── MainApp.mc         # App entry, GPS and compass listeners
+    ├── MainView.mc        # Drawing
+    ├── MainDelegate.mc    # Button / tap handling
+    ├── PlaceSearch.mc     # Online lookup of nearby places
+    ├── Utils.mc           # Distance and bearing math
+    └── Locations.mc       # Location data
 ```
 
-## Development
+## Saved locations
 
-To add new locations, edit the `source/Locations.mc` file and add coordinates to either the `WATER_SOURCES` or `LIQUOR_STORES` arrays. 
+Places are looked up online (Geoapify), within 8 km first and then 40 km. You can also add your own spots as `[latitude, longitude]` pairs in `source/Locations.mc`; saved spots within 40 km are included when picking the nearest.
