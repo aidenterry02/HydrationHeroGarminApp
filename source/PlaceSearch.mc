@@ -126,6 +126,11 @@ class PlaceSearch {
     }
 
     function onResponse(code as Number, data as Dictionary or String or Null) as Void {
+        if (_fetchLat == null) {
+            // reset() was called mid-search: this answer is for the old position, so drop it.
+            _status = STATUS_IDLE;
+            return;
+        }
         if (code == Communications.BLE_CONNECTION_UNAVAILABLE) {
             _status = STATUS_NO_PHONE;
             _failedAt = System.getTimer();
