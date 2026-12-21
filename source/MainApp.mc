@@ -2,10 +2,16 @@ import Toybox.Application;
 import Toybox.Lang;
 import Toybox.Position;
 import Toybox.Sensor;
+import Toybox.Timer;
 import Toybox.WatchUi;
 
 class MainApp extends Application.AppBase {
     private var _view as MainView?;
+    private var _gotFix as Boolean = false;
+    private var _gpsWatchdog as Timer.Timer?;
+
+    // If the multi-satellite setting hasn't produced a live fix by then, fall back to plain GPS.
+    const GPS_FALLBACK_MS = 90000;
 
     function initialize() {
         AppBase.initialize();
@@ -14,6 +20,17 @@ class MainApp extends Application.AppBase {
     function onStart(state as Dictionary?) as Void {
         Position.enableLocationEvents(locationOptions(), method(:onPosition));
         Sensor.enableSensorEvents(method(:onSensor));
+        var t = new Timer.Timer();
+        t.start(method(:onGpsWatchdog), GPS_FALLBACK_MS, false);
+        _gpsWatchdog = t;
+    }
+
+    function onGpsWatchdog() as Void {
+        _gpsWatchdog = null;
+        if (!_gotFix) {
+            Position.enableLocationEvents(Position.LOCATION_DISABLE, method(:onPosition));
+            Position.enableLocationEvents(Position.LOCATION_CONTINUOUS, method(:onPosition));
+        }
     }
 
     // Ask for every satellite system the watch supports (multi-band on Pro models): faster, better fixes.
@@ -34,6 +51,10 @@ class MainApp extends Application.AppBase {
     }
 
     function onStop(state as Dictionary?) as Void {
+        if (_gpsWatchdog != null) {
+            (_gpsWatchdog as Timer.Timer).stop();
+            _gpsWatchdog = null;
+        }
         Position.enableLocationEvents(Position.LOCATION_DISABLE, method(:onPosition));
         Sensor.enableSensorEvents(null);
     }
@@ -45,6 +66,10 @@ class MainApp extends Application.AppBase {
     }
 
     function onPosition(info as Position.Info) as Void {
+        if (info.accuracy != null && info.accuracy != Position.QUALITY_NOT_AVAILABLE
+                && info.accuracy != Position.QUALITY_LAST_KNOWN) {
+            _gotFix = true;
+        }
         if (_view != null) {
             (_view as MainView).setPosition(info);
         }

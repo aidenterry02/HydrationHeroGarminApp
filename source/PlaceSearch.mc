@@ -28,6 +28,8 @@ class PlaceSearch {
     private var _water as Boolean;
     private var _status as Number = STATUS_IDLE;
     private var _places as Array<Array<Double> > = [] as Array<Array<Double> >;
+    private var _names as Array<String> = [] as Array<String>;
+    private var _startedAt as Number = 0;
     private var _fetchLat as Double?;
     private var _fetchLon as Double?;
     private var _radius as Number = SMALL_RADIUS_M;
@@ -54,9 +56,26 @@ class PlaceSearch {
         return _places;
     }
 
+    // Name of each place in getPlaces(), same order.
+    function getNames() as Array<String> {
+        return _names;
+    }
+
+    // Forgets the last search spot so the next update() searches again.
+    function reset() as Void {
+        _fetchLat = null;
+        _fetchLon = null;
+        _places = [] as Array<Array<Double> >;
+        _names = [] as Array<String>;
+        if (_status != STATUS_SEARCHING) {
+            _status = STATUS_IDLE;
+        }
+    }
+
     // Starts a search if we haven't searched yet or the user has moved far enough.
     function update(lat as Double, lon as Double) as Void {
-        if (_status == STATUS_SEARCHING) {
+        // A request that never came back (e.g. phone dropped) shouldn't block searching forever.
+        if (_status == STATUS_SEARCHING && System.getTimer() - _startedAt < RETRY_MS) {
             return;
         }
         if (_status == STATUS_NO_PHONE || _status == STATUS_ERROR) {
@@ -85,6 +104,7 @@ class PlaceSearch {
 
     private function request() as Void {
         _status = STATUS_SEARCHING;
+        _startedAt = System.getTimer();
         var lat = (_fetchLat as Double).format("%.5f");
         var lon = (_fetchLon as Double).format("%.5f");
         Communications.makeWebRequest(
@@ -121,6 +141,7 @@ class PlaceSearch {
         }
 
         var places = [] as Array<Array<Double> >;
+        var names = [] as Array<String>;
         var features = (data as Dictionary)["features"] as Array;
         for (var i = 0; i < features.size(); i++) {
             var f = features[i];
@@ -132,6 +153,8 @@ class PlaceSearch {
             var lon = props["lon"];
             if (lat != null && lon != null) {
                 places.add([(lat as Numeric).toDouble(), (lon as Numeric).toDouble()]);
+                var name = props["name"];
+                names.add(name instanceof String ? name as String : "");
             }
         }
 
@@ -150,6 +173,7 @@ class PlaceSearch {
         }
 
         _places = places;
+        _names = names;
         _status = STATUS_DONE;
         _onDone.invoke();
     }

@@ -10,6 +10,7 @@ import Toybox.WatchUi;
 class MainView extends WatchUi.View {
     private var _lat as Double?;
     private var _lon as Double?;
+    private var _freshFix as Boolean = false;   // false while only the last known position is available
     private var _heading as Float = 0.0;        // latest compass reading, degrees from north
     private var _shownHeading as Float = 0.0;   // smoothed value actually drawn
     private var _timer as Timer.Timer?;
@@ -78,6 +79,16 @@ class MainView extends WatchUi.View {
         if (info.accuracy == null || info.accuracy == Position.QUALITY_NOT_AVAILABLE || info.position == null) {
             return;
         }
+        var fresh = info.accuracy != Position.QUALITY_LAST_KNOWN;
+        if (!fresh && _freshFix) {
+            return;   // never fall back from a live fix to an old position
+        }
+        if (fresh && !_freshFix) {
+            // First live fix: the last known position may have been far away, so search again here.
+            _waterSearch.reset();
+            _liquorSearch.reset();
+        }
+        _freshFix = fresh;
         var deg = (info.position as Position.Location).toDegrees();
         _lat = deg[0].toDouble();
         _lon = deg[1].toDouble();
@@ -132,6 +143,7 @@ class MainView extends WatchUi.View {
         // Pick the nearest of the places found online and nearby saved spots.
         var best = null as Array<Double>?;
         var bestDist = 0.0d;
+        var bestName = "";
         var lists = [search.getPlaces(), saved];
         for (var l = 0; l < lists.size(); l++) {
             var list = lists[l];
@@ -143,6 +155,12 @@ class MainView extends WatchUi.View {
                 if (best == null || d < bestDist) {
                     bestDist = d;
                     best = list[i];
+                    if (l == 0) {
+                        var names = search.getNames();
+                        bestName = i < names.size() ? names[i] : "";
+                    } else {
+                        bestName = WatchUi.loadResource(Rez.Strings.SavedSpot) as String;
+                    }
                 }
             }
         }
@@ -164,6 +182,7 @@ class MainView extends WatchUi.View {
             dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
             dc.drawText(cx, h / 2, Graphics.FONT_SMALL, text,
                 Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+            drawGpsStatus(dc, cx, h);
             drawHint(dc, cx, h);
             return;
         }
@@ -215,9 +234,21 @@ class MainView extends WatchUi.View {
         var shown = statute ? bestDist * 0.621371d : bestDist;
         var unit = WatchUi.loadResource(statute ? Rez.Strings.DistanceUnitMi : Rez.Strings.DistanceUnitKm) as String;
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, h * 0.74, Graphics.FONT_MEDIUM, shown.format("%.2f") + " " + unit, Graphics.TEXT_JUSTIFY_CENTER);
+        dc.drawText(cx, h * 0.72, Graphics.FONT_MEDIUM, shown.format("%.2f") + " " + unit, Graphics.TEXT_JUSTIFY_CENTER);
+        if (!bestName.equals("")) {
+            dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(cx, h * 0.83, Graphics.FONT_XTINY, bestName, Graphics.TEXT_JUSTIFY_CENTER);
+        }
+        drawGpsStatus(dc, cx, h);
+    }
 
-        drawHint(dc, cx, h);
+    // Warns while the app is still working from the watch's last known position.
+    private function drawGpsStatus(dc as Dc, cx as Number, h as Number) as Void {
+        if (!_freshFix) {
+            dc.setColor(Graphics.COLOR_YELLOW, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(cx, h * 0.22, Graphics.FONT_XTINY, WatchUi.loadResource(Rez.Strings.LastKnown) as String,
+                Graphics.TEXT_JUSTIFY_CENTER);
+        }
     }
 
     private function drawHint(dc as Dc, cx as Number, h as Number) as Void {

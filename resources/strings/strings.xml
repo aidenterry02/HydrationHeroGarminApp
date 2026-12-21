@@ -9,5 +9,7 @@
     <string id="NoneNearby">None nearby</string>
     <string id="NoPhone">Connect phone</string>
     <string id="SearchFailed">Search failed</string>
+    <string id="LastKnown">Last known location</string>
+    <string id="SavedSpot">Saved spot</string>
     <string id="SwitchHint">Press START to switch</string>
 </strings>
